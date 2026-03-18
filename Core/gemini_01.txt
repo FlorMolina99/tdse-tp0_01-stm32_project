@@ -1,0 +1,57 @@
+﻿Este es un análisis detallado del flujo de ejecución de un firmware típico para un microcontrolador STM32 (familia F1), basado en los archivos de la capa de abstracción de hardware (HAL) que has proporcionado.
+________________
+1. Análisis del funcionamiento por archivo
+A. startup_stm32f103rbtx.s (El punto de partida)
+Este archivo en lenguaje ensamblador es lo primero que se ejecuta tras un Reset. Sus funciones principales son:
+* Tabla de Vectores (g_pfnVectors): Define las direcciones de memoria de todos los manejadores de interrupciones. El primer valor es el puntero de pila (_estack) y el segundo es el Reset_Handler.
+* Reset_Handler: Es el punto de entrada físico. Realiza tres tareas críticas:
+   1. Llama a SystemInit (generalmente definido en system_stm32f1xx.c) para una configuración básica del bus.
+   2. Copia de datos: Copia los valores iniciales de las variables globales de la Flash a la RAM (.data).
+   3. Limpieza de BSS: Inicializa con cero las variables globales no inicializadas (.bss).
+   4. Salto a main: Llama a la función main() de C.
+B. main.c (La lógica de la aplicación)
+Una vez que el entorno de C está listo, el flujo entra en main():
+* HAL_Init(): Configura la memoria Flash, la prioridad de las interrupciones y el SysTick para que interrumpa cada 1 ms (usando el reloj interno HSI por defecto en este punto).
+* SystemClock_Config(): Esta es la función clave. Configura los osciladores y multiplicadores (PLL) para llevar al micro a su velocidad de trabajo final.
+* Inicialización de Periféricos: Se configuran el GPIO (para el LED LD2 y el botón B1) y el USART2 (comunicación serie).
+* Bucle infinito (while(1)): El código simplemente hace parpadear el LED LD2 cada 500 ms usando HAL_Delay(500).
+C. stm32f1xx_it.c (Manejadores de interrupciones)
+Contiene las funciones que se ejecutan cuando ocurre un evento externo o interno:
+* SysTick_Handler: Se ejecuta cada 1 ms. Llama a HAL_IncTick(), que incrementa un contador interno usado por HAL_Delay().
+* EXTI15_10_IRQHandler: Se activa cuando se presiona el botón azul (B1) de la placa NUCLEO (conectado a PC13). Llama a la función de la librería HAL para gestionar la interrupción del pin.
+________________
+2. Evolución de las frecuencias (Clock)
+Para entender las frecuencias, debemos observar los parámetros dentro de SystemClock_Config() en main.c.
+Fase 1: Post-Reset (Antes de SystemClock_Config)
+Al salir de Reset_Handler y entrar a main(), el STM32 usa por defecto el oscilador interno HSI (Internal High Speed).
+* HSI: 8 MHz.
+* SystemCoreClock: 8 MHz.
+* Frecuencia SysTick: 1 kHz (El timer se configura para interrumpir cada 1 ms basándose en esos 8 MHz).
+Fase 2: Tras ejecutar SystemClock_Config
+El código configura el PLL (Phase-Locked Loop) de la siguiente manera:
+1. Fuente del PLL: HSI dividido por 2 ($\frac{8 \text{ MHz}}{2} = 4 \text{ MHz}$).
+2. Multiplicador (PLLMUL): 16.
+3. Resultado PLLCLK: $4 \text{ MHz} \times 16 = \mathbf{64 \text{ MHz}}$.
+4. SYSCLK: Se selecciona el PLL como fuente, por lo que la CPU corre a 64 MHz.
+Resumen de la evolución:
+Parámetro
+	Al Inicio (Reset)
+	En el Loop Principal (while(1))
+	SystemCoreClock
+	8 MHz (HSI)
+	64 MHz (PLL desde HSI)
+	HCLK (AHB Bus)
+	8 MHz
+	64 MHz (Divisor /1)
+	PCLK1 (APB1)
+	8 MHz
+	32 MHz (Divisor /2)
+	PCLK2 (APB2)
+	8 MHz
+	64 MHz (Divisor /1)
+	SysTick (Interrupción)
+	1 ms (1 kHz)
+	1 ms (1 kHz) *
+	*Nota: Aunque la frecuencia de reloj sube de 8 a 64 MHz, la HAL re-calibra el SysTick para que el intervalo de interrupción siga siendo exactamente 1 ms, permitiendo que HAL_Delay(500) dure medio segundo real.
+________________
+¿Te gustaría que te ayude a modificar la configuración de los relojes para alcanzar el máximo de 72 MHz o que implementemos una acción específica cuando se presione el botón B1?
